@@ -102,10 +102,10 @@ HABER İÇERİĞİ: {summary}
 """
     try:
         res = gemini_client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=prompt,
-            config={"temperature": 0.6, "max_output_tokens": 500},
-        )
+    model="gemini-2.0-flash",    # ← YENİ MODEL
+    contents=prompt,
+    config={"temperature": 0.6, "max_output_tokens": 500},
+     )
         return res.text.strip()
     except Exception as e:
         print(f"[!] Gemini hatası: {e}")
