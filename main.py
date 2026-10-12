@@ -102,10 +102,10 @@ HABER İÇERİĞİ: {summary}
 """
     try:
         res = gemini_client.models.generate_content(
-    model="gemini-2.0-flash",    # ← YENİ MODEL
-    contents=prompt,
-    config={"temperature": 0.6, "max_output_tokens": 500},
-     )
+            model="gemini-2.0-flash",
+            contents=prompt,
+            config={"temperature": 0.6, "max_output_tokens": 800},
+        )
         return res.text.strip()
     except Exception as e:
         print(f"[!] Gemini hatası: {e}")
@@ -117,7 +117,6 @@ def send_to_telegram(text, image_url=""):
     base = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
 
     if image_url:
-        # Uzun caption Telegram'da 1024 karakterle sınırlı, ama 2-6 satır zaten kısa
         url = f"{base}/sendPhoto"
         payload = {
             "chat_id": TELEGRAM_CHAT_ID,
