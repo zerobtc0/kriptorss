@@ -102,7 +102,7 @@ HABER İÇERİĞİ: {summary}
 """
     try:
         res = gemini_client.models.generate_content(
-            model="gemini-2.0-flash",
+            model="gemini-3.8-flash",
             contents=prompt,
             config={"temperature": 0.6, "max_output_tokens": 800},
         )
@@ -139,7 +139,6 @@ def send_to_telegram(text, image_url=""):
             return True
         else:
             print(f"[!] Telegram hatası: {r.status_code} - {r.text}")
-            # Fotoğraf gönderilemezse metin olarak tekrar dene
             if image_url:
                 return send_to_telegram(text, image_url="")
             return False
@@ -162,7 +161,6 @@ def main():
         if new_count >= MAX_NEWS_PER_RUN:
             break
 
-        # Duplicate kontrolü: link ile eşleştir
         if news["link"] in sent:
             continue
 
