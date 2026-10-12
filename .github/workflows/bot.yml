@@ -9,7 +9,7 @@ jobs:
   run-bot:
     runs-on: ubuntu-latest
     permissions:
-      contents: write          # sent_news.json'u geri yazabilmek için
+      contents: write
     steps:
       - name: Repo'yu çek
         uses: actions/checkout@v4
