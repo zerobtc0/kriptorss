@@ -1,4 +1,5 @@
 import os
+import time
 import json
 import feedparser
 import requests
@@ -59,18 +60,14 @@ def fetch_news():
 
 def extract_image(entry):
     """RSS entry'sinden görsel URL'sini çıkarır."""
-    # media:content
     if hasattr(entry, "media_content") and entry.media_content:
         return entry.media_content[0].get("url", "")
-    # media:thumbnail
     if hasattr(entry, "media_thumbnail") and entry.media_thumbnail:
         return entry.media_thumbnail[0].get("url", "")
-    # enclosure
     if hasattr(entry, "enclosures") and entry.enclosures:
         for enc in entry.enclosures:
             if enc.get("type", "").startswith("image"):
                 return enc.get("href", "")
-    # links içinde image varsa
     if hasattr(entry, "links"):
         for link in entry.links:
             if link.get("type", "").startswith("image"):
@@ -79,7 +76,7 @@ def extract_image(entry):
 
 
 def rewrite_with_gemini(title, summary):
-    """Gemini ile haberleri Türkçe, 2-6 satır arası özetler."""
+    """Gemini ile haberleri Türkçe, 2-6 satır arası özetler. 503 hatası için 3 kez dener."""
     prompt = f"""Sen profesyonel bir kripto para analistisin. Aşağıdaki İngilizce kripto para haberini TÜRKÇE olarak yeniden yaz.
 
 ÖNEMLİ KURALLAR:
@@ -100,16 +97,27 @@ FORMAT:
 HABER BAŞLIĞI: {title}
 HABER İÇERİĞİ: {summary}
 """
-    try:
-        res = gemini_client.models.generate_content(
-            model="gemini-3.8-flash",
-            contents=prompt,
-            config={"temperature": 0.6, "max_output_tokens": 800},
-        )
-        return res.text.strip()
-    except Exception as e:
-        print(f"[!] Gemini hatası: {e}")
-        return None
+    for attempt in range(3):   # 3 kez dene
+        try:
+            res = gemini_client.models.generate_content(
+                model="gemini-3.8-flash",
+                contents=prompt,
+                config={"temperature": 0.6, "max_output_tokens": 800},
+            )
+            return res.text.strip()
+        except Exception as e:
+            error_str = str(e)
+            if "503" in error_str or "UNAVAILABLE" in error_str or "high demand" in error_str:
+                wait = 5 * (attempt + 1)   # 5s, 10s, 15s bekle
+                print(f"[!] Gemini yoğun (deneme {attempt+1}/3), {wait}s bekleyip tekrar deniyorum...")
+                time.sleep(wait)
+                continue
+            else:
+                print(f"[!] Gemini hatası: {e}")
+                return None
+
+    print("[-] Gemini 3 denemede de cevap vermedi, atlanıyor.")
+    return None
 
 
 def send_to_telegram(text, image_url=""):
