@@ -1,0 +1,38 @@
+name: Kripto Haber Botu
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'    # Her 30 dakikada bir
+  workflow_dispatch: {}        # Manuel çalıştırma butonu
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # sent_news.json'u geri yazabilmek için
+    steps:
+      - name: Repo'yu çek
+        uses: actions/checkout@v4
+
+      - name: Python kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Kütüphaneleri kur
+        run: pip install -r requirements.txt
+
+      - name: Botu çalıştır
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python main.py
+
+      - name: Gönderilen haber listesini kaydet
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add sent_news.json
+          git diff --quiet && git diff --staged --quiet || git commit -m "Update sent_news.json [skip ci]"
+          git push
