@@ -1,0 +1,188 @@
+import os
+import json
+import feedparser
+import requests
+from google import genai
+
+# ---------- ENV ----------
+TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
+TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
+GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
+
+# ---------- RSS Kaynakları ----------
+RSS_FEEDS = [
+    "https://www.coindesk.com/arc/outboundfeeds/rss/",
+    "https://www.theblockcrypto.com/rss.xml",
+]
+
+# ---------- Sabitler ----------
+SENT_FILE = "sent_news.json"
+MAX_NEWS_PER_RUN = 3   # Her çalışmada en fazla 3 haber gönder (spam olmasın)
+
+gemini_client = genai.Client(api_key=GEMINI_API_KEY)
+
+
+def load_sent():
+    """Daha önce gönderilen haberlerin listesini yükler."""
+    if os.path.exists(SENT_FILE):
+        try:
+            with open(SENT_FILE, "r", encoding="utf-8") as f:
+                return set(json.load(f))
+        except Exception:
+            return set()
+    return set()
+
+
+def save_sent(sent_set):
+    """Gönderilen haberleri kaydeder."""
+    with open(SENT_FILE, "w", encoding="utf-8") as f:
+        json.dump(list(sent_set), f, ensure_ascii=False, indent=2)
+
+
+def fetch_news():
+    """RSS kaynaklarından haberleri çeker."""
+    news_list = []
+    for feed_url in RSS_FEEDS:
+        try:
+            feed = feedparser.parse(feed_url)
+            for entry in feed.entries[:10]:   # her kaynaktan son 10 haber
+                news_list.append({
+                    "title": entry.get("title", ""),
+                    "link": entry.get("link", ""),
+                    "summary": entry.get("summary", "") or entry.get("description", ""),
+                    "image": extract_image(entry),
+                })
+        except Exception as e:
+            print(f"[!] Feed hatası ({feed_url}): {e}")
+    return news_list
+
+
+def extract_image(entry):
+    """RSS entry'sinden görsel URL'sini çıkarır."""
+    # media:content
+    if hasattr(entry, "media_content") and entry.media_content:
+        return entry.media_content[0].get("url", "")
+    # media:thumbnail
+    if hasattr(entry, "media_thumbnail") and entry.media_thumbnail:
+        return entry.media_thumbnail[0].get("url", "")
+    # enclosure
+    if hasattr(entry, "enclosures") and entry.enclosures:
+        for enc in entry.enclosures:
+            if enc.get("type", "").startswith("image"):
+                return enc.get("href", "")
+    # links içinde image varsa
+    if hasattr(entry, "links"):
+        for link in entry.links:
+            if link.get("type", "").startswith("image"):
+                return link.get("href", "")
+    return ""
+
+
+def rewrite_with_gemini(title, summary):
+    """Gemini ile haberleri Türkçe, 2-6 satır arası özetler."""
+    prompt = f"""Sen profesyonel bir kripto para analistisin. Aşağıdaki İngilizce kripto para haberini TÜRKÇE olarak yeniden yaz.
+
+ÖNEMLİ KURALLAR:
+1. Reklam, sponsorluk veya davet linki içeren cümleleri tamamen temizle.
+2. Haberi UZATMA! Metin tam olarak 2 ile 6 satır arasında, öz, net ve akıcı olsun.
+3. Metnin uygun yerlerine haberin içeriğini zenginleştirecek BOL VE RENKLİ EMOJİLER (🚀, 📊, ⚡, 💎, 📈, 🔥, 💣 vb.) ekle.
+4. AŞAĞIDAKİ FORMATTA döndür. Bu formatın DIŞINA ÇIKMA. Başlık satırları birebir aynı olacak. "Buraya..." gibi placeholder YAZMA, gerçek haber metnini yaz.
+
+FORMAT:
+-----------------------------------------
+ Gökhan Analiz Günün Haberi 📊🔥
+-----------------------------------------
+
+<haber metni buraya, 2-6 satır>
+
+-----------------------------------------
+
+HABER BAŞLIĞI: {title}
+HABER İÇERİĞİ: {summary}
+"""
+    try:
+        res = gemini_client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+            config={"temperature": 0.6, "max_output_tokens": 500},
+        )
+        return res.text.strip()
+    except Exception as e:
+        print(f"[!] Gemini hatası: {e}")
+        return None
+
+
+def send_to_telegram(text, image_url=""):
+    """Telegram kanalına mesaj gönderir. Görsel varsa görsel + caption, yoksa metin."""
+    base = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
+
+    if image_url:
+        # Uzun caption Telegram'da 1024 karakterle sınırlı, ama 2-6 satır zaten kısa
+        url = f"{base}/sendPhoto"
+        payload = {
+            "chat_id": TELEGRAM_CHAT_ID,
+            "photo": image_url,
+            "caption": text[:1024],
+            "parse_mode": "HTML",
+        }
+    else:
+        url = f"{base}/sendMessage"
+        payload = {
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": text[:4096],
+            "parse_mode": "HTML",
+        }
+
+    try:
+        r = requests.post(url, data=payload, timeout=20)
+        if r.status_code == 200:
+            print("[✓] Telegram'a gönderildi.")
+            return True
+        else:
+            print(f"[!] Telegram hatası: {r.status_code} - {r.text}")
+            # Fotoğraf gönderilemezse metin olarak tekrar dene
+            if image_url:
+                return send_to_telegram(text, image_url="")
+            return False
+    except Exception as e:
+        print(f"[!] Telegram request hatası: {e}")
+        return False
+
+
+def main():
+    print("[*] Kripto haber botu başladı.")
+
+    sent = load_sent()
+    print(f"[*] Daha önce gönderilen haber sayısı: {len(sent)}")
+
+    news_list = fetch_news()
+    print(f"[*] Toplam çekilen haber: {len(news_list)}")
+
+    new_count = 0
+    for news in news_list:
+        if new_count >= MAX_NEWS_PER_RUN:
+            break
+
+        # Duplicate kontrolü: link ile eşleştir
+        if news["link"] in sent:
+            continue
+
+        print(f"[*] İşleniyor: {news['title'][:60]}...")
+
+        rewritten = rewrite_with_gemini(news["title"], news["summary"])
+        if not rewritten:
+            print("[-] Gemini boş döndü, atlanıyor.")
+            continue
+
+        ok = send_to_telegram(rewritten, news.get("image", ""))
+        if ok:
+            sent.add(news["link"])
+            new_count += 1
+
+    save_sent(sent)
+    print(f"[✓] Bu çalıştırmada {new_count} yeni haber gönderildi.")
+    print("[*] Bitti.")
+
+
+if __name__ == "__main__":
+    main()
