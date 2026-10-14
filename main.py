@@ -3,12 +3,12 @@ import time
 import json
 import feedparser
 import requests
-from google import genai
+from groq import Groq
 
 # ---------- ENV ----------
 TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
-GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
+GROQ_API_KEY = os.environ["GROQ_API_KEY"]
 
 # ---------- RSS Kaynakları ----------
 RSS_FEEDS = [
@@ -20,7 +20,7 @@ RSS_FEEDS = [
 SENT_FILE = "sent_news.json"
 MAX_NEWS_PER_RUN = 3   # Her çalışmada en fazla 3 haber gönder (spam olmasın)
 
-gemini_client = genai.Client(api_key=GEMINI_API_KEY)
+groq_client = Groq(api_key=GROQ_API_KEY)
 
 
 def load_sent():
@@ -75,8 +75,8 @@ def extract_image(entry):
     return ""
 
 
-def rewrite_with_gemini(title, summary):
-    """Gemini ile haberleri Türkçe, 2-6 satır arası özetler. 503 hatası için 3 kez dener."""
+def rewrite_with_groq(title, summary):
+    """Groq ile haberleri Türkçe, 2-6 satır arası özetler. 429 hatası için 3 kez dener."""
     prompt = f"""Sen profesyonel bir kripto para analistisin. Aşağıdaki İngilizce kripto para haberini TÜRKÇE olarak yeniden yaz.
 
 ÖNEMLİ KURALLAR:
@@ -99,24 +99,28 @@ HABER İÇERİĞİ: {summary}
 """
     for attempt in range(3):   # 3 kez dene
         try:
-            res = gemini_client.models.generate_content(
-                model="gemini-3.8-flash",
-                contents=prompt,
-                config={"temperature": 0.6, "max_output_tokens": 800},
+            chat_completion = groq_client.chat.completions.create(
+                messages=[
+                    {
+                        "role": "user",
+                        "content": prompt,
+                    }
+                ],
+                model="llama-3.3-70b-versatile",
             )
-            return res.text.strip()
+            return chat_completion.choices[0].message.content.strip()
         except Exception as e:
             error_str = str(e)
-            if "503" in error_str or "UNAVAILABLE" in error_str or "high demand" in error_str:
+            if "429" in error_str or "rate limit" in error_str.lower():
                 wait = 5 * (attempt + 1)   # 5s, 10s, 15s bekle
-                print(f"[!] Gemini yoğun (deneme {attempt+1}/3), {wait}s bekleyip tekrar deniyorum...")
+                print(f"[!] Groq yoğun (deneme {attempt+1}/3), {wait}s bekleyip tekrar deniyorum...")
                 time.sleep(wait)
                 continue
             else:
-                print(f"[!] Gemini hatası: {e}")
+                print(f"[!] Groq hatası: {e}")
                 return None
 
-    print("[-] Gemini 3 denemede de cevap vermedi, atlanıyor.")
+    print("[-] Groq 3 denemede de cevap vermedi, atlanıyor.")
     return None
 
 
@@ -174,9 +178,9 @@ def main():
 
         print(f"[*] İşleniyor: {news['title'][:60]}...")
 
-        rewritten = rewrite_with_gemini(news["title"], news["summary"])
+        rewritten = rewrite_with_groq(news["title"], news["summary"])
         if not rewritten:
-            print("[-] Gemini boş döndü, atlanıyor.")
+            print("[-] Groq boş döndü, atlanıyor.")
             continue
 
         ok = send_to_telegram(rewritten, news.get("image", ""))
