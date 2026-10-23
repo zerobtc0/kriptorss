@@ -4,6 +4,7 @@ import json
 import feedparser
 import requests
 from groq import Groq
+import re # HTML etiketlerini temizlemek için eklendi
 
 # ---------- ENV ----------
 TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -18,13 +19,12 @@ RSS_FEEDS = [
 
 # ---------- Sabitler ----------
 SENT_FILE = "sent_news.json"
-MAX_NEWS_PER_RUN = 3   # Her çalışmada en fazla 3 haber gönder (spam olmasın)
+MAX_NEWS_PER_RUN = 3
 
 groq_client = Groq(api_key=GROQ_API_KEY)
 
 
 def load_sent():
-    """Daha önce gönderilen haberlerin listesini yükler."""
     if os.path.exists(SENT_FILE):
         try:
             with open(SENT_FILE, "r", encoding="utf-8") as f:
@@ -35,22 +35,24 @@ def load_sent():
 
 
 def save_sent(sent_set):
-    """Gönderilen haberleri kaydeder."""
     with open(SENT_FILE, "w", encoding="utf-8") as f:
         json.dump(list(sent_set), f, ensure_ascii=False, indent=2)
 
 
 def fetch_news():
-    """RSS kaynaklarından haberleri çeker."""
     news_list = []
     for feed_url in RSS_FEEDS:
         try:
             feed = feedparser.parse(feed_url)
-            for entry in feed.entries[:10]:   # her kaynaktan son 10 haber
+            for entry in feed.entries[:10]:
+                # HTML etiketlerini temizle (ör: <p>, <a> vb.)
+                raw_summary = entry.get("summary", "") or entry.get("description", "")
+                clean_summary = re.sub(r'<[^>]+>', '', raw_summary).strip()
+                
                 news_list.append({
                     "title": entry.get("title", ""),
                     "link": entry.get("link", ""),
-                    "summary": entry.get("summary", "") or entry.get("description", ""),
+                    "summary": clean_summary,
                     "image": extract_image(entry),
                 })
         except Exception as e:
@@ -59,7 +61,6 @@ def fetch_news():
 
 
 def extract_image(entry):
-    """RSS entry'sinden görsel URL'sini çıkarır."""
     if hasattr(entry, "media_content") and entry.media_content:
         return entry.media_content[0].get("url", "")
     if hasattr(entry, "media_thumbnail") and entry.media_thumbnail:
@@ -76,28 +77,35 @@ def extract_image(entry):
 
 
 def rewrite_with_groq(title, summary):
-    """Groq ile haberleri Türkçe, 2-6 satır arası özetler. 429 hatası için 3 kez dener."""
+    """Groq ile haberleri Türkçe, tam 2-4 satır arası özetler."""
+    
+    # EĞER RSS ÖZETİ BOŞSA HABERİ ATLA (Boş/saçma haberleri engeller)
+    if not summary or len(summary) < 20:
+        return None
+
+    # Yapay zekaya verilen komut sıkılaştırıldı
     prompt = f"""Sen profesyonel bir kripto para analistisin. Aşağıdaki İngilizce kripto para haberini TÜRKÇE olarak yeniden yaz.
 
 ÖNEMLİ KURALLAR:
-1. Reklam, sponsorluk veya davet linki içeren cümleleri tamamen temizle.
-2. Haberi UZATMA! Metin tam olarak 2 ile 6 satır arasında, öz, net ve akıcı olsun.
-3. Metnin uygun yerlerine haberin içeriğini zenginleştirecek BOL VE RENKLİ EMOJİLER (🚀, 📊, ⚡, 💎, 📈, 🔥, 💣 vb.) ekle.
-4. AŞAĞIDAKİ FORMATTA döndür. Bu formatın DIŞINA ÇIKMA. Başlık satırları birebir aynı olacak. "Buraya..." gibi placeholder YAZMA, gerçek haber metnini yaz.
+1. Sadece ve sadece aşağıdaki FORMAT'ta istenen metni döndür. "HABER BAŞLIĞI:" veya "HABER İÇERİĞİ:" gibi hiçbir etiket, giriş veya açıklama YAZMA.
+2. Metin TAM OLARAK 2 ile 4 satır arasında olmalıdır. Kesinlikle daha uzun yazma.
+3. Sadece haberin en can alıcı ve önemli kısımlarını al, gereksiz detayları çıkar.
+4. Metnin uygun yerlerine zenginleştirecek BOL VE RENKLİ EMOJİLER (🚀, 📊, ⚡, 💎, 📈, 🔥, 💣 vb.) ekle.
+5. Reklam, sponsorluk içeren cümleleri temizle.
 
-FORMAT:
+ÖRNEK ÇIKTI FORMATI (Aynen böyle görünmeli):
 -----------------------------------------
  Gökhan Analiz Günün Haberi 📊🔥
 -----------------------------------------
 
-<haber metni buraya, 2-6 satır>
+Bitcoin, 65.000 dolar seviyesini test ettikten sonra güçlü bir destek buldu 🚀. On-chain verilerine göre uzun vadeli cüzdanlarda birikim devam ediyor 💎. Piyasa yapıcıların açık pozisyonları dengelenirken, kısa vadeli volatilite beklentisi sürüyor 📊.
 
 -----------------------------------------
 
-HABER BAŞLIĞI: {title}
-HABER İÇERİĞİ: {summary}
+Haber Başlığı: {title}
+Haber İçeriği: {summary}
 """
-    for attempt in range(3):   # 3 kez dene
+    for attempt in range(3):
         try:
             chat_completion = groq_client.chat.completions.create(
                 messages=[
@@ -107,12 +115,19 @@ HABER İÇERİĞİ: {summary}
                     }
                 ],
                 model="openai/gpt-oss-120b",
+                temperature=0.5, # Daha tutarlı ve uysal olması için düşürüldü
             )
-            return chat_completion.choices[0].message.content.strip()
+            response_text = chat_completion.choices[0].message.content.strip()
+            
+            # Ekstra güvenlik: Eğer yapay zeka yine de etiket eklerse kod ile temizle
+            if "HABER BAŞLIĞI:" in response_text:
+                response_text = response_text.split("HABER BAŞLIĞI:")[0].strip()
+                
+            return response_text
         except Exception as e:
             error_str = str(e)
             if "429" in error_str or "rate limit" in error_str.lower():
-                wait = 5 * (attempt + 1)   # 5s, 10s, 15s bekle
+                wait = 5 * (attempt + 1)
                 print(f"[!] Groq yoğun (deneme {attempt+1}/3), {wait}s bekleyip tekrar deniyorum...")
                 time.sleep(wait)
                 continue
@@ -120,12 +135,10 @@ HABER İÇERİĞİ: {summary}
                 print(f"[!] Groq hatası: {e}")
                 return None
 
-    print("[-] Groq 3 denemede de cevap vermedi, atlanıyor.")
     return None
 
 
 def send_to_telegram(text, image_url=""):
-    """Telegram kanalına mesaj gönderir. Görsel varsa görsel + caption, yoksa metin."""
     base = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
 
     if image_url:
@@ -133,14 +146,14 @@ def send_to_telegram(text, image_url=""):
         payload = {
             "chat_id": TELEGRAM_CHAT_ID,
             "photo": image_url,
-            "caption": text[:1024],
+            "caption": text[:1024], # Telegram caption sınırı
             "parse_mode": "HTML",
         }
     else:
         url = f"{base}/sendMessage"
         payload = {
             "chat_id": TELEGRAM_CHAT_ID,
-            "text": text[:4096],
+            "text": text[:4096], # Telegram mesaj sınırı
             "parse_mode": "HTML",
         }
 
@@ -179,8 +192,10 @@ def main():
         print(f"[*] İşleniyor: {news['title'][:60]}...")
 
         rewritten = rewrite_with_groq(news["title"], news["summary"])
+        
+        # Eğer özet boşsa veya Groq cevap veremezse haber atlanır
         if not rewritten:
-            print("[-] Groq boş döndü, atlanıyor.")
+            print("[-] İçerik boş veya Groq hata verdi, atlanıyor.")
             continue
 
         ok = send_to_telegram(rewritten, news.get("image", ""))
