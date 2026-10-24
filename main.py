@@ -4,7 +4,7 @@ import json
 import feedparser
 import requests
 from groq import Groq
-import re # HTML etiketlerini temizlemek için eklendi
+import re # HTML etiketlerini temizlemek için
 
 # ---------- ENV ----------
 TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -45,14 +45,17 @@ def fetch_news():
         try:
             feed = feedparser.parse(feed_url)
             for entry in feed.entries[:10]:
-                # HTML etiketlerini temizle (ör: <p>, <a> vb.)
+                # HTML etiketlerini temizle
                 raw_summary = entry.get("summary", "") or entry.get("description", "")
                 clean_summary = re.sub(r'<[^>]+>', '', raw_summary).strip()
+                
+                # EĞER İÇERİK BOŞSA VEYA ÇOK KISAYSA, BAŞLIĞI İÇERİK OLARAK KULLAN
+                final_content = clean_summary if len(clean_summary) > 20 else entry.get("title", "")
                 
                 news_list.append({
                     "title": entry.get("title", ""),
                     "link": entry.get("link", ""),
-                    "summary": clean_summary,
+                    "summary": final_content, # Artık boş gelmiyor
                     "image": extract_image(entry),
                 })
         except Exception as e:
@@ -79,11 +82,8 @@ def extract_image(entry):
 def rewrite_with_groq(title, summary):
     """Groq ile haberleri Türkçe, tam 2-4 satır arası özetler."""
     
-    # EĞER RSS ÖZETİ BOŞSA HABERİ ATLA (Boş/saçma haberleri engeller)
-    if not summary or len(summary) < 20:
-        return None
+    # (BURADAKİ KATI FİLTRE KALDIRILDI, ARTIK BAŞLIKLA BİLE ÇALIŞACAK)
 
-    # Yapay zekaya verilen komut sıkılaştırıldı
     prompt = f"""Sen profesyonel bir kripto para analistisin. Aşağıdaki İngilizce kripto para haberini TÜRKÇE olarak yeniden yaz.
 
 ÖNEMLİ KURALLAR:
@@ -115,7 +115,7 @@ Haber İçeriği: {summary}
                     }
                 ],
                 model="openai/gpt-oss-120b",
-                temperature=0.5, # Daha tutarlı ve uysal olması için düşürüldü
+                temperature=0.5,
             )
             response_text = chat_completion.choices[0].message.content.strip()
             
@@ -146,14 +146,14 @@ def send_to_telegram(text, image_url=""):
         payload = {
             "chat_id": TELEGRAM_CHAT_ID,
             "photo": image_url,
-            "caption": text[:1024], # Telegram caption sınırı
+            "caption": text[:1024],
             "parse_mode": "HTML",
         }
     else:
         url = f"{base}/sendMessage"
         payload = {
             "chat_id": TELEGRAM_CHAT_ID,
-            "text": text[:4096], # Telegram mesaj sınırı
+            "text": text[:4096],
             "parse_mode": "HTML",
         }
 
@@ -193,9 +193,8 @@ def main():
 
         rewritten = rewrite_with_groq(news["title"], news["summary"])
         
-        # Eğer özet boşsa veya Groq cevap veremezse haber atlanır
         if not rewritten:
-            print("[-] İçerik boş veya Groq hata verdi, atlanıyor.")
+            print("[-] Groq hata verdi veya boş döndü, atlanıyor.")
             continue
 
         ok = send_to_telegram(rewritten, news.get("image", ""))
