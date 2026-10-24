@@ -15,6 +15,9 @@ GROQ_API_KEY = os.environ["GROQ_API_KEY"]
 RSS_FEEDS = [
     "https://www.coindesk.com/arc/outboundfeeds/rss/",
     "https://www.theblockcrypto.com/rss.xml",
+    "https://cointelegraph.com/rss",
+    "https://decrypt.co/feed",
+    "https://bitcoinmagazine.com/feed",
 ]
 
 # ---------- Sabitler ----------
