@@ -4,7 +4,7 @@ import json
 import feedparser
 import requests
 from groq import Groq
-import re # HTML etiketlerini temizlemek için
+import re 
 
 # ---------- ENV ----------
 TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -48,7 +48,6 @@ def fetch_news():
         try:
             feed = feedparser.parse(feed_url)
             for entry in feed.entries[:10]:
-                # HTML etiketlerini temizle
                 raw_summary = entry.get("summary", "") or entry.get("description", "")
                 clean_summary = re.sub(r'<[^>]+>', '', raw_summary).strip()
                 
@@ -58,7 +57,7 @@ def fetch_news():
                 news_list.append({
                     "title": entry.get("title", ""),
                     "link": entry.get("link", ""),
-                    "summary": final_content, # Artık boş gelmiyor
+                    "summary": final_content,
                     "image": extract_image(entry),
                 })
         except Exception as e:
@@ -83,25 +82,24 @@ def extract_image(entry):
 
 
 def rewrite_with_groq(title, summary):
-    """Groq ile haberleri Türkçe, tam 2-4 satır arası özetler."""
+    """Groq ile haberleri Türkçe, 2-4 satır arası ve alıntı formatında özetler."""
     
-    # (BURADAKİ KATI FİLTRE KALDIRILDI, ARTIK BAŞLIKLA BİLE ÇALIŞACAK)
-
+    # Yapay zekaya HTML blockquote (alıntı) etiketini öğretiyoruz
     prompt = f"""Sen profesyonel bir kripto para analistisin. Aşağıdaki İngilizce kripto para haberini TÜRKÇE olarak yeniden yaz.
 
 ÖNEMLİ KURALLAR:
 1. Sadece ve sadece aşağıdaki FORMAT'ta istenen metni döndür. "HABER BAŞLIĞI:" veya "HABER İÇERİĞİ:" gibi hiçbir etiket, giriş veya açıklama YAZMA.
-2. Metin TAM OLARAK 2 ile 4 satır arasında olmalıdır. Kesinlikle daha uzun yazma.
-3. Sadece haberin en can alıcı ve önemli kısımlarını al, gereksiz detayları çıkar.
+2. İlk satırda haberin Türkçe, çarpıcı ve kısa bir başlığını YAZ ve bu başlığı KESİNLİKLE <blockquote> ve </blockquote> HTML etiketleri arasına al. 
+3. Başlığın altına boşluk bırakıp, haberin en can alıcı kısımlarını içeren 2-4 satırlık özetini yaz.
 4. Metnin uygun yerlerine zenginleştirecek BOL VE RENKLİ EMOJİLER (🚀, 📊, ⚡, 💎, 📈, 🔥, 💣 vb.) ekle.
 5. Reklam, sponsorluk içeren cümleleri temizle.
 
 ÖRNEK ÇIKTI FORMATI (Aynen böyle görünmeli):
 -----------------------------------------
- Gökhan Analiz Günün Haberi 📊🔥
+<blockquote>Anthropic Büyük IPO Başvurusu 📈🚀</blockquote>
 -----------------------------------------
 
-Bitcoin, 65.000 dolar seviyesini test ettikten sonra güçlü bir destek buldu 🚀. On-chain verilerine göre uzun vadeli cüzdanlarda birikim devam ediyor 💎. Piyasa yapıcıların açık pozisyonları dengelenirken, kısa vadeli volatilite beklentisi sürüyor 📊.
+Anthropic, güvenli yapay zeka çözümleriyle dev bir halka arz için başvurdu 💎. Yatırımcı ilgisi artıyor, sektörde rekabet kızışıyor ⚡.
 
 -----------------------------------------
 
@@ -122,7 +120,7 @@ Haber İçeriği: {summary}
             )
             response_text = chat_completion.choices[0].message.content.strip()
             
-            # Ekstra güvenlik: Eğer yapay zeka yine de etiket eklerse kod ile temizle
+            # Eğer yapay zeka yine de en alta HABER BAŞLIĞI: eklerse onu kesip at (Güvenlik önlemi)
             if "HABER BAŞLIĞI:" in response_text:
                 response_text = response_text.split("HABER BAŞLIĞI:")[0].strip()
                 
@@ -144,6 +142,7 @@ Haber İçeriği: {summary}
 def send_to_telegram(text, image_url=""):
     base = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
 
+    # HTML parse modu sayesinde <blockquote> etiketi Telegram'da turuncu alıntıya dönüşür
     if image_url:
         url = f"{base}/sendPhoto"
         payload = {
