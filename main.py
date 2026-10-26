@@ -51,7 +51,6 @@ def fetch_news():
                 raw_summary = entry.get("summary", "") or entry.get("description", "")
                 clean_summary = re.sub(r'<[^>]+>', '', raw_summary).strip()
                 
-                # EĞER İÇERİK BOŞSA VEYA ÇOK KISAYSA, BAŞLIĞI İÇERİK OLARAK KULLAN
                 final_content = clean_summary if len(clean_summary) > 20 else entry.get("title", "")
                 
                 news_list.append({
@@ -82,26 +81,23 @@ def extract_image(entry):
 
 
 def rewrite_with_groq(title, summary):
-    """Groq ile haberleri Türkçe, 2-4 satır arası ve alıntı formatında özetler."""
+    """Groq ile haberleri Türkçe, 2-4 satır arası ve tamamı alıntı formatında özetler."""
     
-    # Yapay zekaya HTML blockquote (alıntı) etiketini öğretiyoruz
+    # Yapay zekaya TÜM metni blockquote içine almasını söylüyoruz
     prompt = f"""Sen profesyonel bir kripto para analistisin. Aşağıdaki İngilizce kripto para haberini TÜRKÇE olarak yeniden yaz.
 
 ÖNEMLİ KURALLAR:
 1. Sadece ve sadece aşağıdaki FORMAT'ta istenen metni döndür. "HABER BAŞLIĞI:" veya "HABER İÇERİĞİ:" gibi hiçbir etiket, giriş veya açıklama YAZMA.
-2. İlk satırda haberin Türkçe, çarpıcı ve kısa bir başlığını YAZ ve bu başlığı KESİNLİKLE <blockquote> ve </blockquote> HTML etiketleri arasına al. 
+2. Haberin Türkçe, çarpıcı ve kısa bir başlığını yaz.
 3. Başlığın altına boşluk bırakıp, haberin en can alıcı kısımlarını içeren 2-4 satırlık özetini yaz.
 4. Metnin uygun yerlerine zenginleştirecek BOL VE RENKLİ EMOJİLER (🚀, 📊, ⚡, 💎, 📈, 🔥, 💣 vb.) ekle.
-5. Reklam, sponsorluk içeren cümleleri temizle.
+5. ÇOK ÖNEMLİ: Yazdığın BAŞLIK ve ÖZET metninin TAMAMINI en dıştan <blockquote> ve </blockquote> HTML etiketleri arasına al. Etiketlerin dışında hiçbir harf kalmasın.
+6. Reklam, sponsorluk içeren cümleleri temizle.
 
 ÖRNEK ÇIKTI FORMATI (Aynen böyle görünmeli):
------------------------------------------
-<blockquote>Anthropic Büyük IPO Başvurusu 📈🚀</blockquote>
------------------------------------------
+<blockquote>Anthropic Büyük IPO Başvurusu 📈🚀
 
-Anthropic, güvenli yapay zeka çözümleriyle dev bir halka arz için başvurdu 💎. Yatırımcı ilgisi artıyor, sektörde rekabet kızışıyor ⚡.
-
------------------------------------------
+Anthropic, güvenli yapay zeka çözümleriyle dev bir halka arz için başvurdu 💎. Yatırımcı ilgisi artıyor, sektörde rekabet kızışıyor ⚡.</blockquote>
 
 Haber Başlığı: {title}
 Haber İçeriği: {summary}
@@ -120,7 +116,7 @@ Haber İçeriği: {summary}
             )
             response_text = chat_completion.choices[0].message.content.strip()
             
-            # Eğer yapay zeka yine de en alta HABER BAŞLIĞI: eklerse onu kesip at (Güvenlik önlemi)
+            # Güvenlik önlemi: Yapay zeka en alta yine HABER BAŞLIĞI: yazarsa kesip at.
             if "HABER BAŞLIĞI:" in response_text:
                 response_text = response_text.split("HABER BAŞLIĞI:")[0].strip()
                 
@@ -142,7 +138,6 @@ Haber İçeriği: {summary}
 def send_to_telegram(text, image_url=""):
     base = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
 
-    # HTML parse modu sayesinde <blockquote> etiketi Telegram'da turuncu alıntıya dönüşür
     if image_url:
         url = f"{base}/sendPhoto"
         payload = {
