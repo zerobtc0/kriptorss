@@ -2,6 +2,7 @@ import os
 import sys
 import json
 import requests
+import slots
 
 # ---------- ENV ----------
 TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -10,6 +11,7 @@ TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
 # ---------- Ayarlar ----------
 CONTACT_USERNAME = "atilla_iletsim"          # İletişim hesabı (başında @ olmadan)
 BUTTON_TEXT = "📩 HEMEN İLETİŞİME GEÇ"       # Gönderinin altındaki buton yazısı
+PROMO_HOURS = [10, 13, 19, 22]               # Paylaşım saatleri (Türkiye saati)
 IMAGE_FILES = ["promo.png", "promo.jpg", "promo.jpeg"]  # Repo ana dizinindeki tanıtım görseli
 
 LINE = "━━━━━━━━━━━━━━━━━━"
@@ -37,6 +39,15 @@ def find_image():
 
 def main():
     print("[*] Tanıtım paylaşımı başladı.")
+
+    # Elle çalıştırmada saat kontrolü yok; otomatik çalışmada sadece saati gelmişse paylaş
+    slot = None
+    if not slots.is_manual():
+        slot = slots.due_slot("promo", PROMO_HOURS)
+        if not slot:
+            print("[*] Şu an tanıtım paylaşım saati değil, çıkılıyor.")
+            return
+        print(f"[*] Tanıtım paylaşım zamanı: {slot}")
 
     image_path = find_image()
     if not image_path:
@@ -66,6 +77,8 @@ def main():
 
     if r.status_code == 200:
         print("[✓] Tanıtım paylaşımı gönderildi.")
+        if slot:
+            slots.mark_done("promo", slot)
     else:
         print(f"[!] Telegram hatası: {r.status_code} - {r.text}")
         sys.exit(1)
