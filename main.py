@@ -22,7 +22,7 @@ RSS_FEEDS = [
 
 # ---------- Sabitler ----------
 SENT_FILE = "sent_news.json"
-MAX_NEWS_PER_RUN = 3
+MAX_NEWS_PER_RUN = 1  # Her çalıştırmada 1 haber (09:00, 12:00, 15:00, 21:00)
 
 groq_client = Groq(api_key=GROQ_API_KEY)
 
