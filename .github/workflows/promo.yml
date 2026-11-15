@@ -1,0 +1,30 @@
+name: Tanıtım Paylaşımı
+
+on:
+  schedule:
+    # Türkiye saati (UTC+3) ile 10:00, 13:00, 19:00 ve 22:00 -> UTC 07:00, 10:00, 16:00, 19:00
+    - cron: '0 7,10,16,19 * * *'
+  workflow_dispatch: {}        # Manuel çalıştırma butonu
+
+jobs:
+  run-promo:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Repo'yu çek
+        uses: actions/checkout@v4
+
+      - name: Python kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Kütüphaneleri kur
+        run: pip install requests==2.32.3
+
+      - name: Tanıtımı paylaş
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python promo.py
