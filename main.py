@@ -1,6 +1,7 @@
 import os
 import time
 import json
+import calendar
 import feedparser
 import requests
 from groq import Groq
@@ -23,6 +24,8 @@ RSS_FEEDS = [
 # ---------- Sabitler ----------
 SENT_FILE = "sent_news.json"
 MAX_NEWS_PER_RUN = 1  # Her çalıştırmada 1 haber (09:00, 12:00, 15:00, 21:00)
+MAX_CANDIDATES = 30      # Önem analizine gönderilecek en fazla aday haber
+FRESH_HOURS = 24         # Sadece son 24 saatin haberleri aday olur (yoksa hepsi)
 
 groq_client = Groq(api_key=GROQ_API_KEY)
 
@@ -58,6 +61,7 @@ def fetch_news():
                     "link": entry.get("link", ""),
                     "summary": final_content,
                     "image": extract_image(entry),
+                    "published": entry_timestamp(entry),
                 })
         except Exception as e:
             print(f"[!] Feed hatası ({feed_url}): {e}")
@@ -135,6 +139,98 @@ Haber İçeriği: {summary}
     return None
 
 
+def entry_timestamp(entry):
+    """Haberin yayın zamanını (epoch saniye) döndürür, bilinmiyorsa 0."""
+    for key in ("published_parsed", "updated_parsed"):
+        t = entry.get(key)
+        if t:
+            try:
+                return calendar.timegm(t)
+            except Exception:
+                pass
+    return 0
+
+def select_candidates(news_list, sent):
+    """Daha önce gönderilmemiş, güncel ve tekrarsız aday haberleri seçer."""
+    seen = set()
+    unsent = []
+    for news in news_list:
+        link = news.get("link", "")
+        if not link or link in sent or link in seen:
+            continue
+        seen.add(link)
+        unsent.append(news)
+
+    limit = time.time() - FRESH_HOURS * 3600
+    fresh = [n for n in unsent if n.get("published", 0) == 0 or n["published"] >= limit]
+    candidates = fresh if fresh else unsent
+
+    # En yeni haberler önce gelsin, sonra aday sayısını sınırla
+    candidates.sort(key=lambda n: n.get("published", 0), reverse=True)
+    return candidates[:MAX_CANDIDATES]
+
+def rank_by_importance(candidates):
+    """Groq ile aday haberleri önem sırasına dizer. Hata olursa mevcut sırayı korur."""
+    if len(candidates) <= 1:
+        return candidates
+
+    lines = []
+    for i, news in enumerate(candidates, start=1):
+        lines.append(f"{i}. {news['title']} | {news['summary'][:120]}")
+    news_block = "\n".join(lines)
+
+    prompt = f"""Sen deneyimli bir kripto para haber editörüsün. Aşağıda numaralı bir haber listesi var.
+Bu haberleri kripto piyasası ve yatırımcılar açısından ÖNEM derecesine göre değerlendir.
+
+ÖNEM KRİTERLERİ (yüksekten düşüğe):
+- Piyasayı doğrudan etkileyen gelişmeler: Bitcoin/Ethereum'da sert fiyat hareketleri, ETF kararları, büyük likidasyonlar
+- Regülasyon ve devlet kararları: SEC, FED, faiz kararları, yasalar, yasaklar, davalar
+- Büyük kurumların hamleleri: dev şirket/fon alımları, borsalarla ilgili kritik gelişmeler
+- Güvenlik olayları: büyük hack'ler, iflaslar, dolandırıcılıklar
+- Büyük projelerde önemli teknik gelişmeler ve güncellemeler
+
+DÜŞÜK ÖNEMLİ: reklam/sponsorlu içerik, fiyat tahmini yazıları, küçük altcoin/memecoin haberleri, röportaj ve köşe yazıları, rehber içerikler.
+
+GÖREV: En önemli 5 haberin numarasını, EN ÖNEMLİDEN başlayarak virgülle ayırıp yaz.
+SADECE numaraları yaz, başka hiçbir şey yazma. Örnek çıktı: 7, 2, 15, 4, 9
+
+HABERLER:
+{news_block}
+"""
+    for attempt in range(3):
+        try:
+            chat_completion = groq_client.chat.completions.create(
+                messages=[{"role": "user", "content": prompt}],
+                model="openai/gpt-oss-120b",
+                temperature=0.2,
+            )
+            answer = chat_completion.choices[0].message.content or ""
+            order = []
+            for num in re.findall(r"\d+", answer):
+                idx = int(num) - 1
+                if 0 <= idx < len(candidates) and idx not in order:
+                    order.append(idx)
+
+            if not order:
+                print("[!] Önem analizi boş döndü, mevcut sıra kullanılacak.")
+                return candidates
+
+            ranked = [candidates[i] for i in order]
+            rest = [n for i, n in enumerate(candidates) if i not in order]
+            print(f"[*] Önem analizi tamam. En önemli haber: {ranked[0]['title'][:70]}")
+            return ranked + rest
+        except Exception as e:
+            error_str = str(e)
+            if "429" in error_str or "rate limit" in error_str.lower():
+                wait = 5 * (attempt + 1)
+                print(f"[!] Groq yoğun (önem analizi, deneme {attempt+1}/3), {wait}s bekleniyor...")
+                time.sleep(wait)
+                continue
+            print(f"[!] Önem analizi hatası: {e}")
+            return candidates
+
+    return candidates
+
 def send_to_telegram(text, image_url=""):
     base = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
 
@@ -178,13 +274,16 @@ def main():
     news_list = fetch_news()
     print(f"[*] Toplam çekilen haber: {len(news_list)}")
 
+    candidates = select_candidates(news_list, sent)
+    print(f"[*] Gönderilmemiş aday haber: {len(candidates)}")
+
+    # Aday haberleri önem sırasına diz, en önemlisinden başla
+    ranked = rank_by_importance(candidates)
+
     new_count = 0
-    for news in news_list:
+    for news in ranked:
         if new_count >= MAX_NEWS_PER_RUN:
             break
-
-        if news["link"] in sent:
-            continue
 
         print(f"[*] İşleniyor: {news['title'][:60]}...")
 
