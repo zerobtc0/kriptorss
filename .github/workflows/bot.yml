@@ -2,9 +2,17 @@ name: Kripto Haber Botu
 
 on:
   schedule:
-    # Türkiye saati (UTC+3) ile 09:00, 12:00, 15:00 ve 21:00 -> UTC 06:00, 09:00, 12:00, 18:00
-    - cron: '0 6,9,12,18 * * *'
-  workflow_dispatch: {}        # Manuel çalıştırma butonu
+    # Türkiye saatiyle 09:00-01:00 arasında 20 dakikada bir kontrol eder.
+    # Asıl paylaşım saatleri kodda tanımlı:
+    #   Haber   -> 09:00, 12:00, 15:00, 21:00  (main.py  / NEWS_HOURS)
+    #   Tanıtım -> 10:00, 13:00, 19:00, 22:00  (promo.py / PROMO_HOURS)
+    # Her kontrolde saati gelmiş ve henüz yapılmamış paylaşım varsa 1 tane gönderilir.
+    - cron: '5,25,45 6-21 * * *'
+  workflow_dispatch: {}        # Manuel çalıştırma butonu (saat kontrolü olmadan 1 haber gönderir)
+
+concurrency:
+  group: kripto-bot
+  cancel-in-progress: false
 
 jobs:
   run-bot:
@@ -28,13 +36,22 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          FORCE_RUN: ${{ github.event_name == 'workflow_dispatch' }}
         run: python main.py
 
-      - name: Gönderilen haber listesini kaydet
+      - name: Tanıtım paylaşımı (saati geldiyse)
+        if: ${{ always() && github.event_name == 'schedule' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python promo.py
+
+      - name: Gönderilen haber listesini ve paylaşım saatlerini kaydet
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add sent_news.json
+          git add sent_news.json slot_state.json
           git diff --quiet && git diff --staged --quiet || git commit -m "Update sent_news.json [skip ci]"
           git pull --rebase origin main
           git push
