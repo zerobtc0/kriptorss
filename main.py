@@ -2,6 +2,7 @@ import os
 import time
 import json
 import calendar
+import slots
 import feedparser
 import requests
 from groq import Groq
@@ -24,6 +25,7 @@ RSS_FEEDS = [
 # ---------- Sabitler ----------
 SENT_FILE = "sent_news.json"
 MAX_NEWS_PER_RUN = 1  # Her çalıştırmada 1 haber (09:00, 12:00, 15:00, 21:00)
+NEWS_HOURS = [9, 12, 15, 21]   # Paylaşım saatleri (Türkiye saati)
 MAX_CANDIDATES = 30      # Önem analizine gönderilecek en fazla aday haber
 FRESH_HOURS = 24         # Sadece son 24 saatin haberleri aday olur (yoksa hepsi)
 
@@ -268,6 +270,15 @@ def send_to_telegram(text, image_url=""):
 def main():
     print("[*] Kripto haber botu başladı.")
 
+    # Elle çalıştırmada saat kontrolü yok; otomatik çalışmada sadece saati gelmişse paylaş
+    slot = None
+    if not slots.is_manual():
+        slot = slots.due_slot("news", NEWS_HOURS)
+        if not slot:
+            print("[*] Şu an haber paylaşım saati değil, çıkılıyor.")
+            return
+        print(f"[*] Haber paylaşım zamanı: {slot}")
+
     sent = load_sent()
     print(f"[*] Daha önce gönderilen haber sayısı: {len(sent)}")
 
@@ -299,6 +310,8 @@ def main():
             new_count += 1
 
     save_sent(sent)
+    if slot and new_count > 0:
+        slots.mark_done("news", slot)
     print(f"[✓] Bu çalıştırmada {new_count} yeni haber gönderildi.")
     print("[*] Bitti.")
 
