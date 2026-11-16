@@ -8,7 +8,15 @@ on:
     #   Tanıtım -> 10:00, 13:00, 19:00, 22:00  (promo.py / PROMO_HOURS)
     # Her kontrolde saati gelmiş ve henüz yapılmamış paylaşım varsa 1 tane gönderilir.
     - cron: '5,25,45 6-21 * * *'
-  workflow_dispatch: {}        # Manuel çalıştırma butonu (saat kontrolü olmadan 1 haber gönderir)
+  # Elle veya dış tetikleyici (cron-job.org) ile çalıştırma:
+  #   mode = manual -> saat kontrolü olmadan hemen 1 haber gönderir (Run workflow butonu)
+  #   mode = auto   -> saati gelmiş paylaşım varsa gönderir (cron-job.org bunu kullanır)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'manual = hemen 1 haber gönder / auto = saat kontrolüyle çalış'
+        required: false
+        default: 'manual'
 
 concurrency:
   group: kripto-bot
@@ -36,11 +44,11 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          FORCE_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+          FORCE_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.mode != 'auto' }}
         run: python main.py
 
       - name: Tanıtım paylaşımı (saati geldiyse)
-        if: ${{ always() && github.event_name == 'schedule' }}
+        if: ${{ always() && (github.event_name == 'schedule' || inputs.mode == 'auto') }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
