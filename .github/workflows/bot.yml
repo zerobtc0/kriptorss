@@ -5,7 +5,7 @@ on:
     # Türkiye saatiyle 09:00-01:00 arasında 20 dakikada bir kontrol eder.
     # Asıl paylaşım saatleri kodda tanımlı:
     #   Haber   -> 09:00, 12:00, 15:00, 21:00  (main.py  / NEWS_HOURS)
-    #   Tanıtım -> 10:00, 13:00, 19:00, 22:00  (promo.py / PROMO_HOURS)
+    #   Tanıtım -> her 2 haberden sonra, haberin hemen arkasından (promo.py / PROMO_EVERY_NEWS)
     # Her kontrolde saati gelmiş ve henüz yapılmamış paylaşım varsa 1 tane gönderilir.
     - cron: '5,25,45 6-21 * * *'
   # Elle veya dış tetikleyici (cron-job.org) ile çalıştırma:
@@ -47,8 +47,8 @@ jobs:
           FORCE_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.mode != 'auto' }}
         run: python main.py
 
-      - name: Tanıtım paylaşımı (saati geldiyse)
-        if: ${{ always() && (github.event_name == 'schedule' || inputs.mode == 'auto') }}
+      - name: Tanıtım paylaşımı (2 haberde bir)
+        if: always()
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
