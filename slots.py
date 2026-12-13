@@ -51,3 +51,30 @@ def mark_done(name, key):
     state[name] = items[-20:]
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False, indent=2)
+
+def news_count():
+    """Son tanıtımdan bu yana gönderilen haber sayısı."""
+    try:
+        return int(_load().get("news_since_promo", 0))
+    except Exception:
+        return 0
+
+
+def add_news_count(n=1):
+    """Gönderilen haber sayısını sayaca ekler."""
+    state = _load()
+    try:
+        current = int(state.get("news_since_promo", 0))
+    except Exception:
+        current = 0
+    state["news_since_promo"] = current + n
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+
+
+def reset_news_count():
+    """Tanıtım gönderilince sayacı sıfırlar."""
+    state = _load()
+    state["news_since_promo"] = 0
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
