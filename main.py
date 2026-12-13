@@ -312,6 +312,8 @@ def main():
     save_sent(sent)
     if slot and new_count > 0:
         slots.mark_done("news", slot)
+    if new_count > 0:
+        slots.add_news_count(new_count)   # Tanıtım sayacı (2 haberde bir tanıtım)
     print(f"[✓] Bu çalıştırmada {new_count} yeni haber gönderildi.")
     print("[*] Bitti.")
 
