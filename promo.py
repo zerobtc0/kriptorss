@@ -12,29 +12,24 @@ TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
 CONTACT_USERNAME = "atilla_iletsim"          # İletişim hesabı (başında @ olmadan)
 BUTTON_TEXT = "📩 HEMEN İLETİŞİME GEÇ"       # Gönderinin altındaki buton yazısı
 PROMO_EVERY_NEWS = 2                         # Kaç haberde bir tanıtım paylaşılsın
-IMAGE_FILES = ["promo.png", "promo.jpg", "promo.jpeg"]  # Repo ana dizinindeki tanıtım görseli
 
 LINE = "━━━━━━━━━━━━━━━━━━"
 
-# Görselin altına yazılacak metin (HTML formatı)
-CAPTION = f"""{LINE}
-🚀 <b>KRİPTO'DA DOĞRU ADIMLARIN ZAMANI!</b>
+# Paylaşılacak tanıtım yazısı (HTML formatı, görselsiz)
+PROMO_TEXT = f"""{LINE}
+💼 <b>KRİPTO YOLCULUĞUNDA YALNIZ DEĞİLSİN</b>
 
-📊 Özel yatırım danışmanlığı
-🐋 Doğru coin seçimleri ve piyasa analizleri
-🎯 Bilinçli alım-satım stratejileri
+Piyasayı takip etmeye vaktin yok mu, nereden başlayacağını bilmiyor musun? Ekibimiz bu süreçte yanında.
 
-📩 Özel ekibimize katılmak için 👇
+✅ Kişiye özel yatırım danışmanlığı
+📊 Günlük piyasa ve coin analizleri
+🐋 Balina hareketleri ve önemli gelişmelerin takibi
+🎯 Risk yönetimi ve bilinçli alım-satım stratejileri
+🎓 Yeni başlayanlar için birebir rehberlik
 
+📩 Bilgi almak ve ekibimize katılmak için yaz:
 👉 <b>@{CONTACT_USERNAME}</b> 👈
 {LINE}"""
-
-
-def find_image():
-    for name in IMAGE_FILES:
-        if os.path.exists(name):
-            return name
-    return None
 
 
 def main():
@@ -48,28 +43,23 @@ def main():
             return
         print(f"[*] {count} haber paylaşıldı, tanıtım zamanı.")
 
-    image_path = find_image()
-    if not image_path:
-        print("[!] Tanıtım görseli bulunamadı. Repo ana dizinine promo.png yükleyin.")
-        sys.exit(1)
-
     reply_markup = {
         "inline_keyboard": [
             [{"text": BUTTON_TEXT, "url": f"https://t.me/{CONTACT_USERNAME}"}]
         ]
     }
 
-    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": TELEGRAM_CHAT_ID,
-        "caption": CAPTION[:1024],
+        "text": PROMO_TEXT[:4096],
         "parse_mode": "HTML",
+        "disable_web_page_preview": "true",
         "reply_markup": json.dumps(reply_markup),
     }
 
     try:
-        with open(image_path, "rb") as photo:
-            r = requests.post(url, data=payload, files={"photo": photo}, timeout=60)
+        r = requests.post(url, data=payload, timeout=30)
     except Exception as e:
         print(f"[!] Telegram request hatası: {e}")
         sys.exit(1)
